@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Imaging Validation Lab</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; color: #142835; background: #f1f5f6; font: 17px/1.5 system-ui, sans-serif }
+  main { max-width: 42rem; margin: 8vh auto; padding: 1.5rem }
+  h1 { font-size: clamp(2rem, 5vw, 3rem); line-height: 1.1; margin-top: 0 }
+  form { padding: 1.5rem; background: white; border: 1px solid #aab9bc; border-radius: 12px }
+  label { display: block; margin-top: .75rem }
+  input, select, button { font: inherit; padding: .55rem; border-radius: 5px; border: 1px solid #566c76 }
+  input[type=text], select { display: block; width: 100% }
+  button { display: block; margin-top: 1rem; background: #174d5d; color: white }
+  :focus-visible { outline: 3px solid #9a4b00; outline-offset: 3px }
+</style>
+<main>
+  <h1>Imaging Validation Lab</h1>
+  <p>Simulate receiving and reviewing a study using synthetic metadata.</p>
+  <form>
+    <label for="id">Synthetic study ID</label>
+    <input id="id" type="text" value="SIM-1001" required pattern="SIM-[0-9]{4}">
+    <label for="action">Action</label>
+    <select id="action">
+      <option value="capture">Receive simulated capture</option>
+      <option value="review">Start review</option>
+      <option value="approve">Approve evidence</option>
+      <option value="audit">View audit history</option>
+    </select>
+    <label id="approval" hidden><input id="confirm" type="checkbox"> Confirm demo approval</label>
+    <button>Run action</button>
+    <p role="status"></p>
+  </form>
+  <ol aria-label="Audit history"></ol>
+</main>
+<script type="module">
+  const form = document.querySelector('form');
+  const field = id => document.getElementById(id);
+  const result = form.querySelector('[role=status]');
+  const history = document.querySelector('ol');
+  field('action').addEventListener('change', () => {
+    field('approval').hidden = field('action').value !== 'approve';
+    field('confirm').checked = false;
+  });
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    const action = field('action').value;
+    const id = field('id').value;
+    const capture = action === 'capture';
+    const audit = action === 'audit';
+    const endpoint = capture ? '/api/studies' : '/api/studies/' + id + '/' + action;
+    const headers = {authorization: capture ? 'Bearer demo-operator' : 'Bearer demo-reviewer'};
+    const options = audit ? { headers } : {
+      method: 'POST',
+      headers: { ...headers, 'content-type': 'application/json' },
+      body: JSON.stringify(capture ? { id, digest: 'a'.repeat(64) } : { confirm: field('confirm').checked }),
+    };
+    const button = form.querySelector('button');
+    button.disabled = true;
+    history.replaceChildren();
+    try {
+      const response = await fetch(endpoint, options);
+      const payload = await response.json();
+      if (!response.ok) {
+        result.textContent = payload.error;
+      } else if (audit) {
+        for (const entry of payload) {
+          const row = document.createElement('li');
+          row.textContent = [entry.action, entry.actor, entry.meaning, entry.timestamp].join(' · ');
+          history.append(row);
+        }
+        result.textContent = payload.length + ' audit events';
+      } else {
+        result.textContent = payload.status;
+      }
+    } catch {
+      result.textContent = 'Request unavailable. Try again.';
+    } finally {
+      field('confirm').checked = false;
+      button.disabled = false;
+    }
+  });
+</script>
